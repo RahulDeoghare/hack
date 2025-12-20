@@ -1,5 +1,6 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import List, Dict, Optional
 import uvicorn
@@ -10,15 +11,27 @@ from services.market_service import MarketDataService
 from services.sentiment_service import SentimentService
 from services.portfolio_service import PortfolioOptimizer
 from services.ai_explanation_service import AIExplanationService
+from services.news_service import NewsService
+from services.analytics_service import AdvancedAnalyticsService
+
+# Import routes
+from routes.auth import router as auth_router
+from routes.portfolio import router as portfolio_router
+from routes.ai_recommendations import router as ai_router
 from models.schemas import (
     PortfolioRequest, PortfolioResponse, SentimentAnalysis, 
     InvestmentStrategy, MarketData
 )
 
+# Security
+security = HTTPBearer()
+
 app = FastAPI(
-    title="GenAI FinVest API",
-    description="Autonomous Generative Investment Advisor for Retail India",
-    version="1.0.0"
+    title="GenAI FinVest - Professional Investment Platform",
+    description="Advanced AI-Powered Investment Advisory and Portfolio Management System",
+    version="2.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc"
 )
 
 # Enable CORS for frontend integration
@@ -35,58 +48,245 @@ market_service = MarketDataService()
 sentiment_service = SentimentService()
 portfolio_optimizer = PortfolioOptimizer()
 ai_explanation_service = AIExplanationService()
+news_service = NewsService()
+analytics_service = AdvancedAnalyticsService()
+
+# Include routers
+app.include_router(auth_router)
+app.include_router(portfolio_router)
+app.include_router(ai_router)
+
+# Enhanced Request Models
+class UserProfileRequest(BaseModel):
+    age: int
+    annual_income: float
+    risk_tolerance: str  # conservative, moderate, aggressive
+    investment_horizon: str  # short, medium, long
+    investment_goals: List[str]
+    current_investments: Optional[float] = 0
+
+class StockAnalysisRequest(BaseModel):
+    symbol: str
+    analysis_type: str = "comprehensive"  # basic, technical, fundamental, comprehensive
+
+class PortfolioAnalysisRequest(BaseModel):
+    holdings: List[Dict]  # [{"symbol": "TCS.NS", "quantity": 100, "purchase_price": 3500}]
+    total_investment: float
+
+class NewsRequest(BaseModel):
+    category: str = "market"  # market, stocks, economy, company
+    limit: int = 10
 
 class SIPRequest(BaseModel):
     monthly_income: float
     monthly_expenses: float
     risk_profile: str
+    sip_amount: Optional[float] = None
+    investment_duration: Optional[int] = 12  # months
 
+# Root endpoints
 @app.get("/")
 async def root():
-    return {"message": "GenAI FinVest API", "status": "active", "timestamp": datetime.now()}
+    return {
+        "message": "GenAI FinVest - Professional Investment Advisory Platform",
+        "status": "active",
+        "version": "2.0.0",
+        "timestamp": datetime.now(),
+        "features": [
+            "Real-time Market Data",
+            "AI-Powered Recommendations", 
+            "Portfolio Analytics",
+            "Risk Assessment",
+            "SIP Planning",
+            "Market Sentiment Analysis",
+            "Multi-asset Coverage",
+            "Advanced Charting"
+        ]
+    }
 
-@app.get("/health")
+@app.get("/api/health")
 async def health_check():
-    return {"status": "healthy", "timestamp": datetime.now()}
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now(),
+        "services": {
+            "market_data": "operational",
+            "ai_analysis": "operational", 
+            "portfolio_optimizer": "operational",
+            "sentiment_analyzer": "operational"
+        }
+    }
 
-@app.get("/market-overview")
+# Market Data Endpoints
+@app.get("/api/market/indices")
+async def get_market_indices():
+    """Get major Indian market indices with real-time data"""
+    try:
+        indices_data = market_service.get_market_indices()
+        return {
+            "data": indices_data,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching indices: {str(e)}")
+
+@app.get("/api/market/overview")
 async def get_market_overview():
-    """Get Indian market overview including major indices"""
+    """Get comprehensive market overview"""
     try:
         overview = market_service.get_market_overview()
         return {
-            "indices": overview,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "data": overview,
+            "status": "success",
+            "timestamp": datetime.now()
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error fetching market overview: {str(e)}")
 
-@app.get("/market-data/{symbol}")
-async def get_market_data(symbol: str):
-    """Get market data for a specific symbol"""
+@app.get("/api/market/gainers-losers")
+async def get_gainers_losers(limit: int = 10):
+    """Get top gainers and losers in the market"""
     try:
-        data = market_service.get_market_data(symbol)
-        return data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error fetching market data: {str(e)}")
-
-@app.get("/top-stocks")
-async def get_top_stocks():
-    """Get top performing Indian stocks"""
-    try:
-        stocks = market_service.get_top_stocks()
+        data = market_service.get_top_gainers_losers(limit)
         return {
-            "stocks": stocks,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "data": data,
+            "status": "success",
+            "timestamp": datetime.now()
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error fetching top stocks: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching gainers/losers: {str(e)}")
 
-@app.get("/sentiment/market")
-async def analyze_market_sentiment():
-    """Analyze overall market sentiment"""
+@app.get("/api/market/sectors")
+async def get_sector_performance():
+    """Get sector-wise performance analysis"""
+    try:
+        sector_data = market_service.get_sector_performance()
+        return {
+            "data": sector_data,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching sector performance: {str(e)}")
+
+@app.get("/api/stocks/{symbol}")
+async def get_stock_data(symbol: str):
+    """Get detailed stock data"""
+    try:
+        data = await market_service.get_market_data(symbol)
+        return {
+            "data": data,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching stock data: {str(e)}")
+
+@app.get("/api/stocks/{symbol}/historical")
+async def get_historical_data(symbol: str, period: str = "1y"):
+    """Get historical price data for charting"""
+    valid_periods = ["1mo", "3mo", "6mo", "1y", "2y"]
+    if period not in valid_periods:
+        raise HTTPException(status_code=400, detail=f"Invalid period. Valid options: {valid_periods}")
+    
+    try:
+        data = market_service.get_historical_data(symbol, period)
+        return {
+            "data": data,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error fetching historical data: {str(e)}")
+
+@app.get("/api/recommendations")
+async def get_stock_recommendations(risk_profile: str = "moderate"):
+    """Get AI-powered stock recommendations"""
+    valid_profiles = ["conservative", "moderate", "aggressive"]
+    if risk_profile.lower() not in valid_profiles:
+        raise HTTPException(status_code=400, detail=f"Invalid risk profile. Valid options: {valid_profiles}")
+    
+    try:
+        recommendations = market_service.get_stock_recommendations(risk_profile)
+        return {
+            "recommendations": recommendations,
+            "risk_profile": risk_profile,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error generating recommendations: {str(e)}")
+
+# Portfolio & Analysis Endpoints
+@app.post("/api/portfolio/optimize")
+async def optimize_portfolio(request: PortfolioRequest):
+    """Optimize portfolio allocation"""
+    try:
+        result = portfolio_optimizer.optimize_portfolio(request.holdings)
+        explanation = ai_explanation_service.explain_investment_decision(
+            "PORTFOLIO", request.dict(), result
+        )
+        
+        return {
+            "optimization": result,
+            "explanation": explanation,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error optimizing portfolio: {str(e)}")
+
+@app.post("/api/sip/calculate")
+async def calculate_sip(request: SIPRequest):
+    """Calculate SIP recommendations"""
+    try:
+        # Calculate available amount for SIP
+        available_amount = request.monthly_income - request.monthly_expenses
+        
+        # Determine SIP amount based on risk profile
+        if request.sip_amount:
+            sip_amount = request.sip_amount
+        else:
+            if request.risk_profile.lower() == "conservative":
+                sip_amount = min(available_amount * 0.15, available_amount - 5000)
+            elif request.risk_profile.lower() == "aggressive":
+                sip_amount = min(available_amount * 0.35, available_amount - 3000)
+            else:  # moderate
+                sip_amount = min(available_amount * 0.25, available_amount - 4000)
+        
+        sip_amount = max(500, sip_amount)  # Minimum SIP amount
+        
+        # Get fund recommendations based on risk profile
+        recommendations = market_service.get_stock_recommendations(request.risk_profile)
+        
+        # Calculate projections
+        annual_investment = sip_amount * 12
+        expected_return = 0.12 if request.risk_profile == "aggressive" else 0.10 if request.risk_profile == "moderate" else 0.08
+        
+        future_value = annual_investment * (((1 + expected_return) ** request.investment_duration - 1) / expected_return)
+        
+        return {
+            "sip_calculation": {
+                "recommended_amount": round(sip_amount, 2),
+                "annual_investment": round(annual_investment, 2),
+                "investment_duration": request.investment_duration,
+                "expected_return_rate": expected_return,
+                "projected_value": round(future_value, 2),
+                "total_invested": round(annual_investment * request.investment_duration, 2),
+                "estimated_gains": round(future_value - (annual_investment * request.investment_duration), 2)
+            },
+            "fund_recommendations": recommendations,
+            "risk_profile": request.risk_profile,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error calculating SIP: {str(e)}")
+
+@app.get("/api/sentiment/market")
+async def get_market_sentiment():
+    """Get overall market sentiment analysis"""
     try:
         sentiment = sentiment_service.analyze_market_sentiment()
         insights = sentiment_service.generate_sentiment_insights()
@@ -94,220 +294,127 @@ async def analyze_market_sentiment():
         return {
             "sentiment": sentiment,
             "insights": insights,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "status": "success",
+            "timestamp": datetime.now()
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error analyzing sentiment: {str(e)}")
 
-@app.get("/sentiment/sector/{sector}")
-async def analyze_sector_sentiment(sector: str):
-    """Analyze sentiment for a specific sector"""
+@app.get("/api/stocks/top-performers")
+async def get_top_performers():
+    """Get top performing stocks"""
     try:
-        sentiment = sentiment_service.analyze_sector_sentiment(sector)
-        return sentiment
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error analyzing sector sentiment: {str(e)}")
-
-@app.get("/sentiment/news")
-async def get_news_sentiment():
-    """Get sentiment summary from news sources"""
-    try:
-        news_sentiment = sentiment_service.get_news_sentiment_summary()
+        stocks = market_service.get_top_stocks()
         return {
-            "news_sources": news_sentiment,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "stocks": stocks,
+            "status": "success",
+            "timestamp": datetime.now()
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error fetching news sentiment: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching top performers: {str(e)}")
 
-@app.post("/portfolio/optimize")
-async def optimize_portfolio(request: PortfolioRequest):
-    """Optimize portfolio allocation based on user preferences"""
+# News & Information Endpoints
+@app.get("/api/news/market")
+async def get_market_news(limit: int = 20, category: str = "all"):
+    """Get latest market news and updates"""
     try:
-        # Get market context
-        market_sentiment = sentiment_service.analyze_market_sentiment()
-        
-        # Optimize portfolio
-        portfolio = portfolio_optimizer.optimize_portfolio(
-            risk_tolerance=request.risk_tolerance,
-            investment_amount=request.investment_amount,
-            time_horizon=request.time_horizon,
-            preferred_sectors=request.preferred_sectors
-        )
-        
-        # Generate AI explanation
-        explanation = ai_explanation_service.generate_portfolio_explanation(
-            portfolio_data=portfolio,
-            user_preferences={
-                "risk_tolerance": request.risk_tolerance,
-                "time_horizon": request.time_horizon,
-                "investment_amount": request.investment_amount
-            }
-        )
-        
-        portfolio['explanation'] = explanation
-        return portfolio
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error optimizing portfolio: {str(e)}")
-
-@app.post("/strategy/generate")
-async def generate_investment_strategy():
-    """Generate investment strategy based on current market conditions"""
-    try:
-        # Analyze market conditions
-        market_sentiment = sentiment_service.analyze_market_sentiment()
-        market_overview = market_service.get_market_overview()
-        
-        # Generate strategy based on sentiment
-        if market_sentiment['overall_sentiment'] > 0.3:
-            strategy = {
-                "title": "Aggressive Growth Strategy",
-                "description": "Capitalize on strong market momentum with equity-focused allocation",
-                "rationale": "Current bullish sentiment and positive market indicators support equity overweighting",
-                "recommended_actions": [
-                    "Increase large-cap equity allocation to 45%",
-                    "Add mid-cap exposure for higher returns (15%)",
-                    "Maintain 25% in debt for stability",
-                    "Consider 10% in gold ETF for diversification",
-                    "Keep 5% cash for opportunities"
-                ],
-                "risk_level": "High",
-                "expected_timeline": "6-12 months"
-            }
-        elif market_sentiment['overall_sentiment'] < -0.3:
-            strategy = {
-                "title": "Defensive Positioning Strategy",
-                "description": "Protect capital during market uncertainty with defensive assets",
-                "rationale": "Bearish sentiment and market volatility warrant defensive positioning",
-                "recommended_actions": [
-                    "Reduce equity exposure to 30%",
-                    "Increase debt allocation to 50%",
-                    "Add 15% gold allocation as hedge",
-                    "Keep 5% international equity for diversification"
-                ],
-                "risk_level": "Low",
-                "expected_timeline": "3-6 months"
-            }
+        if category.lower() == "all":
+            news = await news_service.get_market_news(limit)
         else:
-            strategy = {
-                "title": "Balanced Growth Strategy",
-                "description": "Maintain balanced allocation during neutral market conditions",
-                "rationale": "Neutral sentiment supports balanced approach with regular rebalancing",
-                "recommended_actions": [
-                    "Maintain 60% equity allocation across cap sizes",
-                    "Keep 30% in quality debt instruments",
-                    "Allocate 10% to alternative assets (gold, REITs)"
-                ],
-                "risk_level": "Medium",
-                "expected_timeline": "6-9 months"
-            }
-        
-        # Generate AI explanation
-        explanation = ai_explanation_service.generate_investment_strategy_explanation(
-            strategy=strategy,
-            market_context=market_sentiment
-        )
-        
-        strategy['explanation'] = explanation
-        strategy['market_context'] = market_sentiment
+            news = news_service.get_news_by_category(category, limit)
         
         return {
-            "strategy": strategy,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "news": news,
+            "category": category,
+            "total_count": len(news),
+            "status": "success",
+            "timestamp": datetime.now()
         }
-        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generating strategy: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching news: {str(e)}")
 
-@app.post("/sip/recommend")
-async def recommend_sip(request: SIPRequest):
-    """Recommend SIP amount based on income and expenses"""
+@app.get("/api/news/sentiment-summary") 
+async def get_news_sentiment_summary():
+    """Get market sentiment analysis from news"""
     try:
-        sip_recommendation = portfolio_optimizer.calculate_sip_recommendation(
-            monthly_income=request.monthly_income,
-            expenses=request.monthly_expenses,
-            risk_profile=request.risk_profile
-        )
-        
-        # Generate explanation
-        explanation = ai_explanation_service.generate_sip_explanation(
-            sip_recommendation=sip_recommendation,
-            user_profile=request.dict()
-        )
-        
-        sip_recommendation['explanation'] = explanation
-        
+        sentiment_data = news_service.get_sentiment_summary()
         return {
-            "recommendation": sip_recommendation,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "sentiment_analysis": sentiment_data,
+            "status": "success",
+            "timestamp": datetime.now()
         }
-        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error calculating SIP recommendation: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error analyzing news sentiment: {str(e)}")
 
-@app.get("/portfolio/rebalance")
-async def get_rebalancing_suggestions():
-    """Get portfolio rebalancing suggestions"""
+@app.get("/api/market/overview-complete")
+async def get_complete_market_overview():
+    """Get comprehensive market overview with news and sentiment"""
     try:
-        market_conditions = sentiment_service.analyze_market_sentiment()
+        # Get market data
+        indices = market_service.get_market_indices()
+        sectors = market_service.get_sector_performance() 
+        gainers_losers = market_service.get_top_gainers_losers(5)
         
-        # Mock current portfolio for demo
-        current_portfolio = {
-            "equity": 60,
-            "debt": 30,
-            "others": 10
-        }
-        
-        suggestions = portfolio_optimizer.generate_rebalancing_suggestions(
-            current_portfolio=current_portfolio,
-            market_conditions=market_conditions
-        )
-        
-        # Generate explanation
-        explanation = ai_explanation_service.generate_rebalancing_explanation(
-            suggestions=suggestions,
-            current_allocation=current_portfolio
-        )
+        # Get news and sentiment
+        news = await news_service.get_market_news(10)
+        news_sentiment = news_service.get_sentiment_summary()
+        market_sentiment = sentiment_service.analyze_market_sentiment()
         
         return {
-            "suggestions": suggestions,
-            "explanation": explanation,
-            "current_allocation": current_portfolio,
-            "market_conditions": market_conditions,
-            "timestamp": datetime.now(),
-            "status": "success"
+            "market_data": {
+                "indices": indices,
+                "sectors": sectors,
+                "movers": gainers_losers
+            },
+            "news": {
+                "articles": news[:5],  # Top 5 news
+                "sentiment": news_sentiment
+            },
+            "sentiment": market_sentiment,
+            "status": "success", 
+            "timestamp": datetime.now()
         }
-        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generating rebalancing suggestions: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching complete overview: {str(e)}")
 
-@app.get("/insights/market")
-async def get_market_insights():
-    """Get comprehensive market insights with AI explanations"""
+@app.post("/api/analytics/portfolio-risk")
+async def analyze_portfolio_risk(holdings: List[Dict]):
+    """Analyze portfolio risk metrics using advanced analytics"""
     try:
-        market_data = market_service.get_market_overview()
-        sentiment_data = sentiment_service.analyze_market_sentiment()
-        
-        explanation = ai_explanation_service.generate_market_insight_explanation(
-            market_data=market_data,
-            sentiment_data=sentiment_data
-        )
+        risk_metrics = analytics_service.calculate_portfolio_risk_metrics(holdings)
         
         return {
-            "market_data": market_data,
-            "sentiment_data": sentiment_data,
-            "explanation": explanation,
+            "risk_analysis": risk_metrics,
+            "status": "success",
             "timestamp": datetime.now(),
-            "status": "success"
+            "analysis_type": "comprehensive_risk_assessment"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error analyzing portfolio risk: {str(e)}")
+
+@app.get("/api/analytics/market-efficiency")
+async def get_market_efficiency_metrics():
+    """Get market efficiency and performance metrics"""
+    try:
+        # Mock market efficiency data
+        efficiency_metrics = {
+            "market_volatility": 18.5,
+            "risk_adjusted_return": 0.76,
+            "market_beta": 1.0,
+            "correlation_to_global_markets": 0.65,
+            "liquidity_index": 85.2,
+            "efficiency_score": 7.8,
+            "market_sentiment_score": 6.5
         }
         
+        return {
+            "efficiency_metrics": efficiency_metrics,
+            "status": "success",
+            "timestamp": datetime.now()
+        }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error generating market insights: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching market efficiency: {str(e)}")
 
+# Run the application
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
